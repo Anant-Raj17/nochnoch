@@ -8,6 +8,7 @@ final class NotchPanelController {
     private let panel: NotchOverlayPanel
     private let hostingView: FirstMouseHostingView<AnyView>
     private var cancellables = Set<AnyCancellable>()
+    private var lastHasHardwareNotch: Bool?
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -20,6 +21,10 @@ final class NotchPanelController {
         self.hostingView = FirstMouseHostingView(rootView: AnyView(EmptyView()))
 
         configurePanel()
+        coordinator.panelState.isPointerInsideOverlay = { [weak self] in
+            self?.isPointerInsideOverlay() ?? false
+        }
+        hostingView.rootView = AnyView(makeRootView(hasHardwareNotch: false))
         bindState()
         bindScreenUpdates()
     }
@@ -71,23 +76,19 @@ final class NotchPanelController {
         let frame = geometry.overlayFrame(size: size)
 
         panel.canBecomeInteractive = coordinator.panelState.isExpanded
-        hostingView.rootView = AnyView(makeRootView(geometry: geometry))
-        hostingView.frame = CGRect(origin: .zero, size: size)
-
-        if animated {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.22
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                panel.animator().setFrame(frame, display: true)
-            }
-        } else {
-            panel.setFrame(frame, display: true)
+        if lastHasHardwareNotch != geometry.hasHardwareNotch {
+            hostingView.rootView = AnyView(makeRootView(hasHardwareNotch: geometry.hasHardwareNotch))
+            lastHasHardwareNotch = geometry.hasHardwareNotch
         }
+        panel.setFrame(frame, display: true)
+        hostingView.frame = CGRect(origin: .zero, size: frame.size)
 
         panel.orderFrontRegardless()
     }
 
     private func configurePanel() {
+        hostingView.autoresizingMask = [.width, .height]
+
         panel.isFloatingPanel = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -102,15 +103,11 @@ final class NotchPanelController {
         panel.becomesKeyOnlyIfNeeded = true
         panel.acceptsMouseMovedEvents = true
 
-        hostingView.onHoverChanged = { [weak coordinator] isHovering in
-            coordinator?.panelState.setHoveringWindow(isHovering)
-        }
-
         panel.contentView = hostingView
     }
 
-    private func makeRootView(geometry: NotchGeometry) -> some View {
-        NotchPanelRootView(hasHardwareNotch: geometry.hasHardwareNotch)
+    private func makeRootView(hasHardwareNotch: Bool) -> some View {
+        NotchPanelRootView(hasHardwareNotch: hasHardwareNotch)
             .environmentObject(coordinator.panelState)
             .environmentObject(coordinator.weekState)
             .environmentObject(coordinator.workflow)
@@ -134,6 +131,10 @@ final class NotchPanelController {
 
         return NSScreen.screens.first
     }
+
+    private func isPointerInsideOverlay() -> Bool {
+        NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
+    }
 }
 
 private final class NotchOverlayPanel: NSPanel {
@@ -144,39 +145,13 @@ private final class NotchOverlayPanel: NSPanel {
 }
 
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
-    var onHoverChanged: ((Bool) -> Void)?
-    private var trackingAreaRef: NSTrackingArea?
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
 
     override var acceptsFirstResponder: Bool { true }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-
-        if let trackingAreaRef {
-            removeTrackingArea(trackingAreaRef)
-        }
-
-        let trackingArea = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(trackingArea)
-        trackingAreaRef = trackingArea
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        onHoverChanged?(true)
-        super.mouseEntered(with: event)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        onHoverChanged?(false)
-        super.mouseExited(with: event)
     }
 }

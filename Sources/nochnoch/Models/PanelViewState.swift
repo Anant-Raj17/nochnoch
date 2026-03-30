@@ -14,20 +14,11 @@ final class PanelViewState: ObservableObject {
     @Published private(set) var isComposerVisible = false
     @Published private(set) var isPinned = false
 
-    private var isHoveringWindow = false
     private var isEditing = false
-    private var openTask: Task<Void, Never>?
-    private var closeTask: Task<Void, Never>?
+    var isPointerInsideOverlay: (() -> Bool)?
 
     let expandedSize = CGSize(width: 420, height: 500)
     let expandedComposerSize = CGSize(width: 420, height: 560)
-    private let openDelay: Duration = .milliseconds(180)
-    private let closeDelay: Duration = .milliseconds(220)
-
-    deinit {
-        openTask?.cancel()
-        closeTask?.cancel()
-    }
 
     var isExpanded: Bool {
         mode != .closed
@@ -37,24 +28,28 @@ final class PanelViewState: ObservableObject {
         isExpanded ? (isComposerVisible ? expandedComposerSize : expandedSize) : closedSize
     }
 
-    func setHoveringWindow(_ isHovering: Bool) {
-        guard isHoveringWindow != isHovering else { return }
-        isHoveringWindow = isHovering
+    var shouldSuppressHoverClose: Bool {
+        isPinned || isComposerVisible || isEditing
+    }
 
-        if isHovering {
-            expandForInteraction(immediate: false)
-        } else {
-            collapseIfNeeded(immediate: false)
-        }
+    func openForHover() {
+        guard mode == .closed else { return }
+        setMode(.expanded)
+    }
+
+    func closeForHoverExit() {
+        guard mode == .expanded, !shouldSuppressHoverClose else { return }
+        guard !(isPointerInsideOverlay?() ?? false) else { return }
+        setMode(.closed)
     }
 
     func togglePin() {
         isPinned.toggle()
 
         if isPinned {
-            expandForInteraction(immediate: true)
+            setMode(.pinned)
         } else {
-            collapseIfNeeded(immediate: false)
+            reconcileMode()
         }
     }
 
@@ -62,10 +57,10 @@ final class PanelViewState: ObservableObject {
         isComposerVisible = isVisible
 
         if isVisible {
-            expandForInteraction(immediate: true)
+            setMode(isPinned ? .pinned : .expanded)
         } else {
             isEditing = false
-            collapseIfNeeded(immediate: false)
+            reconcileMode()
         }
     }
 
@@ -73,67 +68,20 @@ final class PanelViewState: ObservableObject {
         self.isEditing = isEditing
 
         if isEditing {
-            expandForInteraction(immediate: true)
+            setMode(isPinned ? .pinned : .expanded)
         } else {
-            collapseIfNeeded(immediate: false)
+            reconcileMode()
         }
     }
 
-    private var shouldRemainVisible: Bool {
-        isHoveringWindow || isPinned || isComposerVisible || isEditing
-    }
-
-    private func expandForInteraction(immediate: Bool) {
-        closeTask?.cancel()
-        closeTask = nil
-
-        guard mode == .closed, !immediate else {
-            setExpandedMode()
-            return
-        }
-
-        openTask?.cancel()
-        openTask = Task { [weak self] in
-            try? await Task.sleep(for: openDelay)
-            guard !Task.isCancelled else { return }
-
-            await MainActor.run {
-                guard let self, self.shouldRemainVisible else { return }
-                self.setExpandedMode()
-            }
-        }
-    }
-
-    private func collapseIfNeeded(immediate: Bool) {
-        openTask?.cancel()
-        openTask = nil
-
-        guard !shouldRemainVisible else {
-            setExpandedMode()
-            return
-        }
-
-        guard !immediate else {
+    private func reconcileMode() {
+        if isPinned {
+            setMode(.pinned)
+        } else if isComposerVisible || isEditing {
+            setMode(.expanded)
+        } else if mode != .closed {
             setMode(.closed)
-            return
         }
-
-        closeTask?.cancel()
-        closeTask = Task { [weak self] in
-            try? await Task.sleep(for: closeDelay)
-            guard !Task.isCancelled else { return }
-
-            await MainActor.run {
-                guard let self, !self.shouldRemainVisible else { return }
-                self.setMode(.closed)
-            }
-        }
-    }
-
-    private func setExpandedMode() {
-        openTask?.cancel()
-        openTask = nil
-        setMode(isPinned ? .pinned : .expanded)
     }
 
     private func setMode(_ newMode: PanelMode) {
