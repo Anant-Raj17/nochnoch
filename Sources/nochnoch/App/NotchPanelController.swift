@@ -22,7 +22,7 @@ final class NotchPanelController {
 
         configurePanel()
         coordinator.panelState.isPointerInsideOverlay = { [weak self] in
-            self?.isPointerInsideOverlay() ?? false
+            self?.isPointerInsideHoverZone() ?? false
         }
         hostingView.rootView = AnyView(makeRootView(hasHardwareNotch: false))
         bindState()
@@ -132,8 +132,22 @@ final class NotchPanelController {
         return NSScreen.screens.first
     }
 
-    private func isPointerInsideOverlay() -> Bool {
-        NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
+    private func isPointerInsideHoverZone() -> Bool {
+        let pointer = NSEvent.mouseLocation
+
+        var expandedZone = panel.frame.insetBy(dx: -18, dy: -18)
+        expandedZone.size.height += 18
+
+        if NSMouseInRect(pointer, expandedZone, false) {
+            return true
+        }
+
+        guard let geometry = currentGeometryForActiveScreen() else {
+            return false
+        }
+
+        let closedFrame = geometry.overlayFrame(size: geometry.closedSize).insetBy(dx: -12, dy: -10)
+        return NSMouseInRect(pointer, closedFrame, false)
     }
 }
 

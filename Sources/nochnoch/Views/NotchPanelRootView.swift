@@ -337,9 +337,6 @@ private struct ReliableHoverRegion: NSViewRepresentable {
 
     func updateNSView(_ nsView: TrackingView, context: Context) {
         nsView.onHoverChanged = onHoverChanged
-        DispatchQueue.main.async {
-            nsView.refreshPointerState()
-        }
     }
 }
 
@@ -363,7 +360,6 @@ private final class TrackingView: NSView {
         )
         addTrackingArea(trackingArea)
         trackingAreaRef = trackingArea
-        refreshPointerState()
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -374,13 +370,6 @@ private final class TrackingView: NSView {
     override func mouseExited(with event: NSEvent) {
         setInside(false)
         super.mouseExited(with: event)
-    }
-
-    func refreshPointerState() {
-        guard let window else { return }
-        let mouseLocation = window.mouseLocationOutsideOfEventStream
-        let inside = bounds.contains(mouseLocation)
-        setInside(inside)
     }
 
     private func setInside(_ inside: Bool) {
